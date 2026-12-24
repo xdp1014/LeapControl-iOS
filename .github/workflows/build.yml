@@ -5,20 +5,25 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
-    runs-on: macos-14
-    timeout-minutes: 30
+    runs-on: macos-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
       - name: 安装 xcodegen
         run: brew install xcodegen
 
-      - name: 生成 Xcode 工程
+      - name: 生成工程
         run: xcodegen generate
 
       - name: 编译（不签名）
+        id: build
+        continue-on-error: true
         run: |
           set -o pipefail
           xcodebuild \
@@ -33,35 +38,48 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee build.log
 
-      - name: 提取编译错误
-        if: always()
+      - name: 失败时回写错误日志
+        if: steps.build.outcome == 'failure'
         run: |
-          echo "===== errors ====="
-          grep -n "error:" build.log | head -120 || echo "no error lines"
-          echo "===== tail ====="
-          tail -n 40 build.log
+          {
+            echo "### errors"
+            grep -n "error:" build.log | head -200 || true
+            echo "### tail"
+            tail -c 12000 build.log || true
+          } > build-errors.txt || true
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git add -f build-errors.txt
+          git commit -m "ci: 编译错误" || true
+          git push || true
+
+      - name: 编译失败退出
+        if: steps.build.outcome == 'failure'
+        run: exit 1
 
       - name: 打包未签名 ipa
         run: |
           APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
           echo "app=$APP"
-          if [ -z "$APP" ]; then echo "没有产物，编译失败"; exit 1; fi
+          if [ -z "$APP" ]; then echo "没有产物"; exit 1; fi
           rm -rf out && mkdir -p out/Payload
           cp -R "$APP" out/Payload/
-          cd out
-          zip -qry ../LeapControl-unsigned.ipa Payload
+          cd out && zip -qry ../LeapControl-unsigned.ipa Payload
+          ls -lh ../LeapControl-unsigned.ipa
 
-      - name: 上传 ipa
+      - name: 把 ipa 放进仓库 dist
+        run: |
+          mkdir -p dist
+          cp LeapControl-unsigned.ipa dist/LeapControl-unsigned.ipa
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git add -f dist/LeapControl-unsigned.ipa
+          git commit -m "ci: 未签名 ipa $(date +%Y%m%d-%H%M)" || true
+          git push || true
+
+      - name: 上传 artifact
         uses: actions/upload-artifact@v4
         with:
           name: LeapControl-unsigned-ipa
           path: LeapControl-unsigned.ipa
           retention-days: 30
-
-      - name: 上传编译日志
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: build.log
-          retention-days: 7

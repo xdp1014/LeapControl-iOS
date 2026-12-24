@@ -1,12 +1,7 @@
-name: probe
-on:
-  push:
+name: probe-disabled
+on: workflow_dispatch
 jobs:
-  mac:
-    runs-on: macos-latest
+  noop:
+    runs-on: ubuntu-latest
     steps:
-      - run: sw_vers
-  mac13:
-    runs-on: macos-13
-    steps:
-      - run: sw_vers
+      - run: echo noop
