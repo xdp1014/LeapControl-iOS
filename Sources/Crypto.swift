@@ -5,8 +5,10 @@ import Security
 /// 零跑 CN 云协议用到的全部密码学原语。
 enum CU {
 
-    // 登录用的 RSA 公钥（App 内置，RSA-1024 / PKCS#1 v1.5）。
+    // 登录用的 RSA 公钥（App 内置，RSA-1024 / PKCS#1 v1.5），与商城 H5 同一把。
     static let rsaPublicKeyBase64 = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDHUIQKhkwNqJFTZPe98mC1lmpbY9r/+7PEWZg8ebqYXT3sumKRaQ0zcoTx42x0iybmCRXy4CcZrgGAbwKzwqwNw0rFquJ6c7mgQA6k3lZU3p96qBlzK7DSkoFR6mO9pjcd2hlJ8wH+IwI5b8IWWZhwVN/4cM7npG0S0zeRn3soEwIDAQAB"
+
+    // MARK: - 摘要
 
     static func md5Hex(_ text: String) -> String {
         let data = Data(text.utf8)
@@ -17,7 +19,7 @@ enum CU {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
-    /// MD5 十六进制串的第 8~24 位（App 的 MD5Util.getEncryptString）。
+    /// App 的 MD5Util.getEncryptString：MD5 十六进制串的第 8~24 位。
     static func md5Mid16(_ text: String) -> String {
         let hex = md5Hex(text)
         guard hex.count >= 24 else { return hex }
@@ -49,13 +51,15 @@ enum CU {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
+    // MARK: - AES-128-CBC（PKCS7）→ base64
+
     static func aes128CBCEncryptBase64(plain: String, key: String, iv: String) -> String? {
         let keyData = Data(key.utf8)
         let ivData = Data(iv.utf8)
         let data = Data(plain.utf8)
         guard keyData.count == 16, ivData.count == 16 else { return nil }
 
-        var out = Data(count: data.count + kCCBlockSizeAES128)
+        var out = Data(count: data.count + Int(kCCBlockSizeAES128))
         var moved = 0
         let status = out.withUnsafeMutableBytes { outRaw -> Int32 in
             data.withUnsafeBytes { dataRaw -> Int32 in
@@ -77,6 +81,8 @@ enum CU {
         return out.prefix(moved).base64EncodedString()
     }
 
+    // MARK: - base64url
+
     static func base64URLDecode(_ text: String) -> Data? {
         var s = text.replacingOccurrences(of: "-", with: "+")
                      .replacingOccurrences(of: "_", with: "/")
@@ -85,7 +91,7 @@ enum CU {
     }
 
     static func xorHex(_ parts: [Data]) -> String? {
-        guard !parts.isEmpty else { return nil }
+        guard let first = parts.first else { return nil }
         let n = parts.map { $0.count }.min() ?? 0
         guard n > 0 else { return nil }
         var out = [UInt8](repeating: 0, count: n)
@@ -94,6 +100,7 @@ enum CU {
             for p in parts { v ^= [UInt8](p)[i] }
             out[i] = v
         }
+        _ = first
         return out.map { String(format: "%02x", $0) }.joined()
     }
 
@@ -108,6 +115,8 @@ enum CU {
         }
         return data
     }
+
+    // MARK: - RSA（PKCS#1 v1.5）→ base64url 无 padding
 
     static func rsaPublicKey() -> SecKey? {
         guard let der = Data(base64Encoded: rsaPublicKeyBase64) else { return nil }
@@ -129,11 +138,14 @@ enum CU {
         guard let cipher = SecKeyCreateEncryptedData(key, .rsaEncryptionPKCS1, plain as CFData, &error) else {
             return nil
         }
-        return (cipher as Data).base64EncodedString()
+        let b64 = (cipher as Data).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
+        return b64
     }
+
+    // MARK: - 百分号编码
 
     static func urlEncode(_ text: String) -> String {
         var allowed = CharacterSet.alphanumerics
