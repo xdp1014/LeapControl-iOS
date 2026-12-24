@@ -2,7 +2,11 @@ name: probe
 on:
   push:
 jobs:
-  hello:
-    runs-on: ubuntu-latest
+  mac:
+    runs-on: macos-latest
     steps:
-      - run: uname -a && echo ok
+      - run: sw_vers
+  mac13:
+    runs-on: macos-13
+    steps:
+      - run: sw_vers
